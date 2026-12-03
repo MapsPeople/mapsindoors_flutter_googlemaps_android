@@ -10,6 +10,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.collections.HashMap
 
 class DirectionsService(private val context: Context, binaryMessenger: BinaryMessenger) : MethodCallHandler {
@@ -50,7 +51,12 @@ class DirectionsService(private val context: Context, binaryMessenger: BinaryMes
                 result.success("success")
             }
             "getRoute" -> {
+                // The SDK can answer one query more than once. Without a ready MapControl, it answers a route inside a venue twice with "MapControl has not been initialized", from two threads. A second reply throws "Reply already submitted" and kills the app, so only the first answer is passed on.
+                val replied = AtomicBoolean(false)
                 mpDirectionsService.setRouteResultListener { route, error ->
+                    if (replied.getAndSet(true)) {
+                        return@setRouteResultListener
+                    }
                     result.success(mapOf("route" to gson.toJson(route), "error" to gson.toJson(MPError.fromMIError(error))))
                 }
                 val origin = gson.fromJson(arg<String>("origin"), MPPoint::class.java)

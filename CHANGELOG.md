@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.9.0
+See the [main](https://pub.dev/packages/mapsindoors_googlemaps/changelog#490) package for the changelog.
+
 ## 4.8.0
 See the [main](https://pub.dev/packages/mapsindoors_googlemaps/changelog#480) package for the changelog.
 

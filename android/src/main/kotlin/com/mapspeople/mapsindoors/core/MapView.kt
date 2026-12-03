@@ -5,8 +5,11 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.google.gson.Gson
 import com.mapsindoors.core.*
 import com.mapsindoors.core.models.MPCameraEventListener
@@ -26,7 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class MapView(context: Context, binaryMessenger: BinaryMessenger, val args: HashMap<*,*>?, private val lifecycleProvider: MapsindoorsPlugin.LifecycleProvider) : PlatformMapView(context, args), PlatformView, MethodCallHandler, DefaultLifecycleObserver {
+class MapView(context: Context, binaryMessenger: BinaryMessenger, val args: HashMap<*,*>?, private val lifecycleProvider: MapsindoorsPlugin.LifecycleProvider) : PlatformMapView(context, args), PlatformView, MethodCallHandler, LifecycleOwner, LifecycleEventObserver {
     private val channel : MethodChannel = MethodChannel(binaryMessenger, "MapControlMethodChannel")
     private val listenerChannel : MethodChannel = MethodChannel(binaryMessenger, "MapControlListenerMethodChannel")
     private val floorSelectorChannel : MethodChannel = MethodChannel(binaryMessenger, "MapControlFloorSelectorChannel")
@@ -36,8 +39,14 @@ class MapView(context: Context, binaryMessenger: BinaryMessenger, val args: Hash
     private var initializing: Boolean = false
     var mapControl : MapControl? = null
 
+    // The map view's lifecycle owner: it follows the hosting activity until this view is disposed. Mapbox's lifecycle plugin throws when the map view is attached without one, and Flutter's activities set none.
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val hostLifecycle: Lifecycle? = lifecycleProvider.getLifecycle()
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+
     init {
-        lifecycleProvider.getLifecycle()?.addObserver(this)
+        getMapView().setViewTreeLifecycleOwner(this)
+        hostLifecycle?.addObserver(this)
         mConfig = gson.fromJson(args?.get("mapConfig") as? String, MapConfig::class.java)
         channel.setMethodCallHandler(this::onMethodCall)
         listenerChannel.setMethodCallHandler(this::onListenerCall)
@@ -56,13 +65,21 @@ class MapView(context: Context, binaryMessenger: BinaryMessenger, val args: Hash
         return getMapView()
     }
 
+    override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+        lifecycleRegistry.handleLifecycleEvent(event)
+    }
+
     override fun dispose() {
         mainHandler.removeCallbacksAndMessages(null)
-        lifecycleProvider.getLifecycle()?.removeObserver(this)
+        hostLifecycle?.removeObserver(this)
         disposeMap()
         mapControl?.onDestroy()
         mapControl = null
         mConfig = null
+        // Without a hosting activity it never left INITIALIZED, which LifecycleRegistry will not move to DESTROYED.
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        }
     }
 
     override fun whenMapReady() {

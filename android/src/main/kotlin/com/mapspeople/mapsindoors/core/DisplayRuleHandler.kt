@@ -47,8 +47,10 @@ class DisplayRuleHandler(messenger: BinaryMessenger, private val getMapView: () 
                         error()
                     }
                 }
+                "getIconScale" -> success(iconScale)
                 "getIconSize" -> success(gson.toJson(iconSize))
                 "getIconUrl" -> success(iconUrl)
+                "getIconZoomFactor" -> success(iconZoomFactor)
                 "getLabel" -> success(label)
                 "getLabelMaxWidth" -> success(labelMaxWidth)
                 "getLabelZoomFrom" -> success(labelZoomFrom)
@@ -95,10 +97,28 @@ class DisplayRuleHandler(messenger: BinaryMessenger, private val getMapView: () 
                         error()
                     }
                 }
+                "setIconScale" -> {
+                    val scale = call.argument<Number>("scale")
+                    if (scale != null) {
+                        iconScale = scale.toFloat()
+                        success()
+                    } else {
+                        error()
+                    }
+                }
                 "setIconSize" -> {
                     val size = gson.fromJson(call.argument<String>("size"), MPIconSize::class.java)
                     if (size != null) {
                         setIconSize(size.width, size.height)
+                        success()
+                    } else {
+                        error()
+                    }
+                }
+                "setIconZoomFactor" -> {
+                    val factor = call.argument<Number>("factor")
+                    if (factor != null) {
+                        iconZoomFactor = factor.toDouble()
                         success()
                     } else {
                         error()

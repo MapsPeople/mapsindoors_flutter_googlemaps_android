@@ -21,9 +21,9 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler
  *
  * Base-map tiles are the map provider's own tiles, underneath MapsIndoors. They are deliberately independent of the MapsIndoors content cache, so a slow tile download never delays a dataset sync.
  *
- * Registration is deferred until a MapsIndoors map view exists, matching iOS, where the map provider registers its cache implementation when the map view is created. Enabling before then reports `MIError.BASEMAP_CACHE_NOT_REGISTERED`.
+ * No map view is needed, so tiles can be cached ahead of the first map.
  */
-class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: () -> MapView?) : MethodCallHandler {
+class DataSetCacheHandler(messenger: BinaryMessenger) : MethodCallHandler {
     private val dataSetCacheChannel = MethodChannel(messenger, "DataSetCacheMethodChannel")
     private val gson = Gson()
 
@@ -45,11 +45,11 @@ class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: ()
     private fun errorJson(code: Int, message: String): String =
         gson.toJson(MPError.fromMIError(MIError(code, message)))
 
-    /** Completes the pending synchronization exactly once, so a second callback cannot crash the engine. */
-    private fun completeSync(payload: String?) {
-        val result = pendingSyncResult ?: return
+    /** Completes [owner] exactly once, and only while it is still the pending synchronization, so a second callback cannot crash the engine and a run the SDK settles late cannot answer a newer one. */
+    private fun completeSync(owner: MethodChannel.Result, payload: String?) {
+        if (pendingSyncResult !== owner) return
         pendingSyncResult = null
-        result.success(payload)
+        owner.success(payload)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -76,12 +76,6 @@ class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: ()
         if (!BaseMapCache.isSupported) {
             result.success(errorJson(MIError.BASEMAP_CACHE_NOT_SUPPORTED,
                 "The Google Maps provider cannot cache base-map tiles"))
-            return
-        }
-
-        if (getMapView() == null) {
-            result.success(errorJson(MIError.BASEMAP_CACHE_NOT_REGISTERED,
-                "Base-map tile caching needs a MapsIndoors map view. Build a MapsIndoorsWidget before calling enableBaseMapCaching"))
             return
         }
 
@@ -144,13 +138,15 @@ class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: ()
         MPDataSetCacheManager.getInstance().synchronizeBaseMapTiles(object : MPBaseMapCacheRegionListener {
             override fun onProgress(fraction: Double) {
                 runOnMain {
-                    dataSetCacheChannel.invokeMethod("onBaseMapCacheProgress", mapOf("fraction" to fraction))
+                    if (pendingSyncResult === result) {
+                        dataSetCacheChannel.invokeMethod("onBaseMapCacheProgress", mapOf("fraction" to fraction))
+                    }
                 }
             }
 
             override fun onComplete(error: MIError?) {
                 runOnMain {
-                    completeSync(if (error == null) null else gson.toJson(MPError.fromMIError(error)))
+                    completeSync(result, if (error == null) null else gson.toJson(MPError.fromMIError(error)))
                 }
             }
         })
@@ -161,7 +157,7 @@ class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: ()
      *
      * A run the manager owns is settled by the manager, not here: `setBaseMapCacheProvider` abandons every run not using the newly registered provider, and abandoning one delivers `onComplete` synchronously on the calling thread. This runs on the platform thread, so `runOnMain` executes inline and the SDK's completion reaches [completeSync] before the [completeSync] call below is reached. What a caller sees on re-enable or destroy is therefore the SDK's own `MIError.UNKNOWN_ERROR` about the registered provider having been replaced, rather than the [reason] passed in here.
      *
-     * That call is kept as a fallback, and is idempotent. It covers what the manager cannot settle: a pending result with no run the manager owns, which would otherwise leave [pendingSyncResult] set and refuse every later sync.
+     * That call is kept as a fallback, and is idempotent. It covers what the manager cannot settle: a pending result with no run the manager owns, which would otherwise leave [pendingSyncResult] set and refuse every later sync. A run that is still planning is one of those: the manager does not own it yet, and it settles itself later, from its own thread, with "The registered MPIMapProviderBaseMapCache was replaced before base-map tile caching started". By then the fallback has answered its caller, and the caller may have started a new synchronization, which is why each run's listener answers only its own result.
      *
      * Does nothing when no provider was ever created, which also keeps `MPDataSetCacheManager.getInstance()` off the teardown path: it throws `IllegalStateException` until `MapsIndoors.load` has initialised it, and teardown runs for every app whether or not it ever cached anything.
      */
@@ -170,7 +166,7 @@ class DataSetCacheHandler(messenger: BinaryMessenger, private val getMapView: ()
         provider = null
         active.terminate()
         MPDataSetCacheManager.getInstance().setBaseMapCacheProvider(null)
-        runOnMain { completeSync(errorJson(MIError.UNKNOWN_ERROR, reason)) }
+        runOnMain { pendingSyncResult?.let { completeSync(it, errorJson(MIError.UNKNOWN_ERROR, reason)) } }
     }
 
     fun terminate() {

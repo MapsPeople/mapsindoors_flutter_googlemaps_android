@@ -1,12 +1,12 @@
 name: mapsindoors_googlemaps_android
 description: Android implementation of the mapsindoors plugin using the Google Maps platform
-version: 4.8.0
+version: 4.9.0
 repository: https://github.com/MapsPeople/mapsindoors_flutter_googlemaps_android
 homepage: https://www.mapsindoors.com/
 
 environment:
   sdk: ">=2.18.0 <4.0.0"
-  flutter: ">=2.5.0"
+  flutter: ">=3.22.0"
 
 flutter:
   plugin:
@@ -20,7 +20,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_plugin_android_lifecycle: ^2.0.15
-  mapsindoors_platform_interface: 4.8.0
+  mapsindoors_platform_interface: 4.9.0
 
 dev_dependencies:
   flutter_test:

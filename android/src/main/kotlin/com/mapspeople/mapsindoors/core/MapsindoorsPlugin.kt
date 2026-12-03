@@ -49,7 +49,7 @@ open class MapsindoorsPlugin : FlutterPlugin, ActivityAware {
 
         mDisplayRuleHandler = DisplayRuleHandler(flutterPluginBinding.binaryMessenger) { view }
         mDirectionsService = DirectionsService(flutterPluginBinding.applicationContext, flutterPluginBinding.binaryMessenger)
-        mDataSetCacheHandler = DataSetCacheHandler(flutterPluginBinding.binaryMessenger) { view }
+        mDataSetCacheHandler = DataSetCacheHandler(flutterPluginBinding.binaryMessenger)
 
         flutterPluginBinding.platformViewRegistry.registerViewFactory(
             "<map-view>",
